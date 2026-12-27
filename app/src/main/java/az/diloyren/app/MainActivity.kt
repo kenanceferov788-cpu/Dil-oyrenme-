@@ -1,7 +1,10 @@
 package az.diloyren.app
 
+import android.content.Context
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -34,16 +37,35 @@ import az.diloyren.app.data.ProgressStore
 import az.diloyren.app.data.WordCard
 import java.util.Locale
 
-class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+class MainActivity : ComponentActivity() {
     private var tts: TextToSpeech? = null
-    private var ttsReady: Boolean = false
+    private var ttsReady = false
+    private var pendingSpeak: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val crashPrefs = getSharedPreferences("diloyren_crash", Context.MODE_PRIVATE)
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                crashPrefs.edit().putString("last_crash", throwable.stackTraceToString()).commit()
+            } catch (_: Throwable) {
+            }
+            previousHandler?.uncaughtException(thread, throwable)
+        }
+
+        val lastCrash = crashPrefs.getString("last_crash", null)
+        if (!lastCrash.isNullOrBlank()) {
+            showErrorScreen(lastCrash) {
+                crashPrefs.edit().remove("last_crash").apply()
+                recreate()
+            }
+            return
+        }
+
         try {
             val progressStore = ProgressStore(this)
-
             setContent {
                 DilOyrenTheme {
                     DilOyrenApp(
@@ -52,47 +74,64 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     )
                 }
             }
-
-            try {
-                tts = TextToSpeech(applicationContext, this)
-            } catch (_: Throwable) {
-                ttsReady = false
-            }
         } catch (e: Throwable) {
-            showErrorOnScreen("Açılış xətası:\n${e.stackTraceToString()}")
+            showErrorScreen(e.stackTraceToString()) {
+                crashPrefs.edit().remove("last_crash").apply()
+                recreate()
+            }
         }
     }
 
-    private fun showErrorOnScreen(message: String) {
+    private fun showErrorScreen(message: String, onRetry: () -> Unit) {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(36, 72, 36, 48)
+        }
+        val title = TextView(this).apply {
+            text = "Xəta tapıldı (şəklini göndərin):"
+            textSize = 16f
+            setPadding(0, 0, 0, 24)
+        }
+        val retryBtn = Button(this).apply {
+            text = "Xətanı sil və yenidən aç"
+            setOnClickListener { onRetry() }
+        }
         val tv = TextView(this).apply {
             text = message
-            textSize = 13f
-            setPadding(36, 64, 36, 64)
+            textSize = 12f
+            setPadding(0, 24, 0, 24)
             setTextIsSelectable(true)
         }
-        val scroll = ScrollView(this).apply {
-            addView(tv)
-        }
+        container.addView(title)
+        container.addView(retryBtn)
+        container.addView(tv)
+        val scroll = ScrollView(this).apply { addView(container) }
         setContentView(scroll)
-    }
-
-    override fun onInit(status: Int) {
-        try {
-            if (status == TextToSpeech.SUCCESS) {
-                val result = tts?.setLanguage(Locale.US)
-                val ready = result != TextToSpeech.LANG_MISSING_DATA &&
-                    result != TextToSpeech.LANG_NOT_SUPPORTED
-                runOnUiThread { ttsReady = ready }
-            }
-        } catch (_: Throwable) {
-            runOnUiThread { ttsReady = false }
-        }
     }
 
     private fun speak(text: String) {
         try {
-            if (ttsReady) {
+            if (ttsReady && tts != null) {
                 tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "word_tts")
+            } else {
+                pendingSpeak = text
+                if (tts == null) {
+                    tts = TextToSpeech(applicationContext) { status ->
+                        try {
+                            if (status == TextToSpeech.SUCCESS) {
+                                val res = tts?.setLanguage(Locale.US)
+                                ttsReady = res != TextToSpeech.LANG_MISSING_DATA &&
+                                    res != TextToSpeech.LANG_NOT_SUPPORTED
+                                val queued = pendingSpeak
+                                if (ttsReady && !queued.isNullOrBlank()) {
+                                    pendingSpeak = null
+                                    tts?.speak(queued, TextToSpeech.QUEUE_FLUSH, null, "word_tts")
+                                }
+                            }
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
             }
         } catch (_: Throwable) {
         }
@@ -200,9 +239,7 @@ fun HomeScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
-                    Text("DilÖyrən • 0-dan", fontWeight = FontWeight.Bold)
-                },
+                title = { Text("DilÖyrən • 0-dan", fontWeight = FontWeight.Bold) },
                 actions = {
                     IconButton(onClick = onReset) {
                         Icon(Icons.Default.Refresh, contentDescription = "Sıfırla")
@@ -254,7 +291,7 @@ fun HomeScreen(
 
             item {
                 Text(
-                    text = "Başlanğıc Dərslər (A1)",
+                    text = "Başlanğıc Dərslər (${modules.size} dərs)",
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 16.sp,
                     modifier = Modifier.padding(top = 6.dp)
@@ -392,7 +429,7 @@ fun FlashcardScreen(
                 ) {
                     Text(
                         text = word.targetWord,
-                        fontSize = 34.sp,
+                        fontSize = 32.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
                     )
