@@ -35,11 +35,23 @@ class MainActivity : Activity() {
     private val textMuted = Color.parseColor("#5F6368")
     private val blueLight = Color.parseColor("#E8F0FE")
 
-    override fun onCreate(savedInstanceState: Bundle?) {
+        override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        progressStore = ProgressStore(this)
-        showHomeScreen()
+        try {
+            progressStore = ProgressStore(this)
+            showHomeScreen()
+        } catch (e: Throwable) {
+            val tv = TextView(this).apply {
+                text = "XETA:\n" + e.stackTraceToString()
+                textSize = 12f
+                setTextColor(Color.RED)
+                setPadding(32, 64, 32, 64)
+                setTextIsSelectable(true)
+            }
+            setContentView(ScrollView(this).apply { addView(tv) })
+        }
     }
+
 
     private fun dp(value: Int): Int {
         return (value * resources.displayMetrics.density).toInt()
