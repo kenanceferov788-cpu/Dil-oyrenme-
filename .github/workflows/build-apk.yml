@@ -15,6 +15,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Clean invisible characters
+        run: |
+          python3 -c 'import glob; [open(p,"w",encoding="utf-8").write(open(p,"r",encoding="utf-8").read().replace("\u00a0"," ").replace("\u200b","").replace("\ufeff","")) for p in glob.glob("app/src/main/java/**/*.kt", recursive=True)]'
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
