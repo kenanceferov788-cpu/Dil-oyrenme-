@@ -2,6 +2,8 @@ package az.diloyren.app
 
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.widget.ScrollView
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -34,40 +36,74 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
-    private var ttsReady by mutableStateOf(false)
+    private var ttsReady: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        tts = TextToSpeech(this, this)
-        val progressStore = ProgressStore(this)
 
-        setContent {
-            DilOyrenTheme {
-                DilOyrenApp(
-                    progressStore = progressStore,
-                    onSpeak = { text -> speak(text) }
-                )
+        try {
+            val progressStore = ProgressStore(this)
+
+            setContent {
+                DilOyrenTheme {
+                    DilOyrenApp(
+                        progressStore = progressStore,
+                        onSpeak = { text -> speak(text) }
+                    )
+                }
             }
+
+            try {
+                tts = TextToSpeech(applicationContext, this)
+            } catch (_: Throwable) {
+                ttsReady = false
+            }
+        } catch (e: Throwable) {
+            showErrorOnScreen("Açılış xətası:\n${e.stackTraceToString()}")
         }
     }
 
+    private fun showErrorOnScreen(message: String) {
+        val tv = TextView(this).apply {
+            text = message
+            textSize = 13f
+            setPadding(36, 64, 36, 64)
+            setTextIsSelectable(true)
+        }
+        val scroll = ScrollView(this).apply {
+            addView(tv)
+        }
+        setContentView(scroll)
+    }
+
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            val result = tts?.setLanguage(Locale.US)
-            ttsReady = result != TextToSpeech.LANG_MISSING_DATA &&
-                result != TextToSpeech.LANG_NOT_SUPPORTED
+        try {
+            if (status == TextToSpeech.SUCCESS) {
+                val result = tts?.setLanguage(Locale.US)
+                val ready = result != TextToSpeech.LANG_MISSING_DATA &&
+                    result != TextToSpeech.LANG_NOT_SUPPORTED
+                runOnUiThread { ttsReady = ready }
+            }
+        } catch (_: Throwable) {
+            runOnUiThread { ttsReady = false }
         }
     }
 
     private fun speak(text: String) {
-        if (ttsReady) {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "word_tts")
+        try {
+            if (ttsReady) {
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "word_tts")
+            }
+        } catch (_: Throwable) {
         }
     }
 
     override fun onDestroy() {
-        tts?.stop()
-        tts?.shutdown()
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Throwable) {
+        }
         super.onDestroy()
     }
 }
